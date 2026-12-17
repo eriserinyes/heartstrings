@@ -443,6 +443,44 @@ generated friend-group maps (conflicts = crossings + lines through people; 5 map
 - Still slow at the top end: 400 people reaches ~900 conflicts in 2 s. Each trial move still
   scores against every line, so the next step would be a spatial grid.
 
+**Centring (2026-12-17).** The search only asks whether a line clears a bubble, so people could
+end up hugging a line without touching it. A final step in `untangle` nudges each person toward
+the spot furthest from every other line and person nearby, which is the middle of the polygon
+when they're alone in it. It's a small hill-climb on "room" (the gap to the nearest other line or
+person, capped at 3 × the minimum gap), so it needs no polygon geometry. It may never add a
+crossing, stretch a line more than 10%, bring someone closer to a neighbour than the layout's own
+spacing, or move pinned people. It gets up to 40% of the time budget on top of the search, and a
+run that only centres people is applied too. Same generated maps as above, averaged over 5:
+
+| people | tight (<24 px from a line), before → after | conflicts, before → after |
+|--------|--------------------------------------------|---------------------------|
+| 30     | 11% → 3%                                   | 4 → 3                     |
+| 60     | 13% → 0%                                   | 8 → 8                     |
+| 100    | 27% → 7%                                   | 30 → 27                   |
+| 160    | 37% → 21% (runs out of time)               | 82 → 69                   |
+
+**Satellites of a clique (2026-12-17).** A person tied only to some members of a tight group
+(Alex tied to Bea, Cam and Dee, who are partners) often ended up outside it with a line crossing
+the group's lines, when the middle was free. Measured on generated maps (8 triangles, each with a
+satellite tied to 2 or 3 corners, 12 maps), satellites left with a crossing line went from 33 to
+17 at 85 px links and from 32 to 10 at 110 px:
+
+- **Why it happened.** Relocation only tried a ring around the centroid of someone's neighbours,
+  never the middle, and its spacing rule can't be met inside a small triangle (the middle of a
+  triangle of side s is only s/√3 from each corner). 27 of the 33 stuck cases would have had no
+  crossings if placed at the centre.
+- **`makeRoom`.** Spreads the group's corners apart around their centre until the person fits in
+  the middle, and keeps that only if the conflicts around them fall, nobody ends up closer to a
+  neighbour than the layout's spacing, and no line stretches too far. If someone else is sitting in
+  the middle (a person with one friend in the group, say) they are moved out first. Pinned corners
+  are never spread.
+- **Tied to all three corners of a triangle.** Then the drawing is a clique of four, and the neat
+  picture is one of them in the middle of the other three. That is done first in each pass, before
+  swaps can reshape the group, even when somewhere outside is conflict-free; it stops once any one
+  of the four is already inside the rest.
+- **Left alone.** About 40% of the remaining stuck cases have other people in the way or would
+  cross lines elsewhere in the map, which a local move can't fix.
+
 ## 11. Ideas for v2 (not built)
 
 - **Plaintext export** (CSV/JSON) behind a confirmation, for moving data elsewhere.

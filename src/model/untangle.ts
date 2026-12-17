@@ -229,10 +229,10 @@ export function untangle(
   const stamp = new Int32Array(E);
   let gen = 0;
   const mine: number[] = [];
-  const localScore = (u: number, w = -1): Score => {
+  const localScoreOf = (touched: number[]): Score => {
     gen++;
     mine.length = 0;
-    for (const v of w >= 0 ? [u, w] : [u]) {
+    for (const v of touched) {
       for (const k of incident[v]) {
         if (stamp[k] === gen) continue;
         stamp[k] = gen;
@@ -242,12 +242,11 @@ export function untangle(
     let conflicts = 0;
     // Lines through people: touched people vs every line, plus touched lines vs everyone else.
     for (let k = 0; k < E; k++) {
-      if (EA[k] !== u && EB[k] !== u && distSeg(u, k) < CLR[u]) conflicts++;
-      if (w >= 0 && EA[k] !== w && EB[k] !== w && distSeg(w, k) < CLR[w]) conflicts++;
+      for (const t of touched) if (EA[k] !== t && EB[k] !== t && distSeg(t, k) < CLR[t]) conflicts++;
     }
     for (const k of mine) {
       for (let v = 0; v < N; v++) {
-        if (v === u || v === w || v === EA[k] || v === EB[k]) continue;
+        if (v === EA[k] || v === EB[k] || touched.includes(v)) continue;
         if (distSeg(v, k) < CLR[v]) conflicts++;
       }
     }
@@ -265,6 +264,7 @@ export function untangle(
     }
     return [conflicts, length, longest];
   };
+  const localScore = (u: number, w = -1): Score => localScoreOf(w >= 0 ? [u, w] : [u]);
   const better = ([c1, l1, m1]: Score, [c0, l0, m0]: Score) =>
     m1 <= Math.max(maxLen, m0) && (c1 < c0 || (c1 === c0 && l1 < l0 * 0.97));
 
@@ -296,6 +296,88 @@ export function untangle(
     return d.sort((p, q) => p[0] - q[0]).slice(0, k).map(([, o]) => o);
   };
 
+  const nearestOther = (u: number) => {
+    let d = Infinity;
+    for (let o = 0; o < N; o++) if (o !== u) d = Math.min(d, Math.hypot(X[o] - X[u], Y[o] - Y[u]));
+    return d;
+  };
+  /**
+   * A gap too small for u: someone tied to several members of a tight clique
+   * has nowhere to go but outside it, crossing its lines. Spread the corners
+   * apart around their centre until u fits in the middle, and keep that only if
+   * everything around them ends up with fewer conflicts. Anyone else sitting in
+   * that middle (a person with one friend in the clique, say) is moved out first.
+   */
+  const makeRoom = (u: number, corners: number[], noWorse = false): boolean => {
+    if (corners.length < 3 || corners.length > 5) return false;
+    const cx = corners.reduce((t, c) => t + X[c], 0) / corners.length;
+    const cy = corners.reduce((t, c) => t + Y[c], 0) / corners.length;
+    const need = Math.max(...corners.map((c) => RAD[u] + RAD[c] + minGap));
+    const have = Math.min(...corners.map((c) => Math.hypot(X[c] - cx, Y[c] - cy)));
+    if (have < 1 || (have < need && corners.some((c) => !movableAt[c]))) return false;
+    const base = [u, ...corners];
+    const was = base.map((t) => [X[t], Y[t]] as const);
+    // A gentler spread first: the least that works disturbs the rest of the map least.
+    for (const f of have >= need ? [1] : [Math.min(1.8, need / have), Math.min(1.8, (need / have) * 1.15)]) {
+      const spot = (c: number) => [cx + (X[c] - cx) * f, cy + (Y[c] - cy) * f] as const;
+      const reach = Math.max(...corners.map((c) => Math.hypot(spot(c)[0] - cx, spot(c)[1] - cy)));
+      // Who is in the way? Anyone inside the spread-out polygon or too close to its middle.
+      const blockers: number[] = [];
+      for (let o = 0; o < N; o++) {
+        if (base.includes(o)) continue;
+        const d = Math.hypot(X[o] - cx, Y[o] - cy);
+        if (d < Math.max(need, RAD[o] + RAD[u] + minGap) || (corners.length === 3 && d < reach && insideTriangle(o, corners))) blockers.push(o);
+      }
+      if (blockers.length > 2 || blockers.some((o) => !movableAt[o])) continue;
+      const touched = [...base, ...blockers];
+      const saved = touched.map((t) => [X[t], Y[t]] as const);
+      const before = localScoreOf(touched);
+      // Nobody may end up squeezed closer to a neighbour than the layout's spacing (or than they were).
+      const roomBefore = touched.map((t) => (t === u ? Infinity : nearestOther(t)));
+      corners.forEach((c) => ([X[c], Y[c]] = spot(c)));
+      X[u] = cx;
+      Y[u] = cy;
+      let placed = true;
+      for (const o of blockers) {
+        // Out to where its own friends are, but outside the polygon.
+        const mates = incident[o].map((k) => (EA[k] === o ? EB[k] : EA[k]));
+        const mx = mates.length ? mates.reduce((t, n) => t + X[n], 0) / mates.length : X[o];
+        const my = mates.length ? mates.reduce((t, n) => t + Y[n], 0) / mates.length : Y[o];
+        let pick: Pt | null = null;
+        let pickScore: Score | null = null;
+        for (const r of [spacing, spacing * 1.6, spacing * 2.4]) {
+          for (let k = 0; k < 12; k++) {
+            const x = mx + r * Math.cos((k * Math.PI) / 6);
+            const y = my + r * Math.sin((k * Math.PI) / 6);
+            if (Math.hypot(x - cx, y - cy) < reach + RAD[o] + minGap || !free(o, x, y)) continue;
+            [X[o], Y[o]] = [x, y];
+            const sc = localScore(o);
+            if (!pickScore || sc[0] < pickScore[0] || (sc[0] === pickScore[0] && sc[1] < pickScore[1])) [pick, pickScore] = [{ x, y }, sc];
+          }
+        }
+        if (!pick) {
+          placed = false;
+          break;
+        }
+        [X[o], Y[o]] = [pick.x, pick.y];
+      }
+      if (placed && touched.every((t, i) => roomy(t, -1) && nearestOther(t) >= Math.min(spacing, need, roomBefore[i]) - 1e-6)) {
+        const after = localScoreOf(touched);
+        if ((noWorse ? after[0] <= before[0] : after[0] < before[0]) && after[2] <= Math.max(maxLen, before[2])) return true;
+      }
+      touched.forEach((t, i) => ([X[t], Y[t]] = saved[i]));
+    }
+    base.forEach((t, i) => ([X[t], Y[t]] = was[i]));
+    return false;
+  };
+
+  const adjacent = (x: number, y: number) => incident[x].some((k) => EA[k] === y || EB[k] === y);
+  const insideTriangle = (u: number, [a, b, c]: number[]) => {
+    const side = (p: number, q: number) => (X[u] - X[q]) * (Y[p] - Y[q]) - (X[p] - X[q]) * (Y[u] - Y[q]);
+    const d = [side(a, b), side(b, c), side(c, a)];
+    return !(d.some((v) => v < 0) && d.some((v) => v > 0));
+  };
+
   const t0 = performance.now();
   const outOfTime = () => performance.now() - t0 > maxMs;
   // Conflicts around each person, refreshed once per pass: a swap only needs
@@ -305,6 +387,23 @@ export function untangle(
   while (improved && !outOfTime()) {
     improved = false;
     for (const u of ids) conf[u] = localScore(u)[0];
+
+    // 0. Anyone tied to all three corners of a triangle of partners belongs in
+    //    the middle of it (spreading it if it's tight), so do that before swaps
+    //    can reshape the triangle around them. Even when somewhere outside would
+    //    be conflict-free, a spike beside a corner isn't the neat answer.
+    for (const u of ids) {
+      if (outOfTime()) break;
+      const ties = incident[u].map((k) => (EA[k] === u ? EB[k] : EA[k]));
+      if (ties.length !== 3 || !adjacent(ties[0], ties[1]) || !adjacent(ties[1], ties[2]) || !adjacent(ties[0], ties[2])) continue;
+      // In a clique of four, any one of them inside the other three is the neat picture; don't shuffle once someone is.
+      const nested = (v: number, rest: number[]) => insideTriangle(v, rest);
+      const four = [u, ...ties];
+      if (four.some((v) => nested(v, four.filter((w) => w !== v)))) continue;
+      if (!makeRoom(u, ties, true)) continue;
+      improved = true;
+      conf[u] = localScore(u)[0];
+    }
 
     // 1. Swaps, most tangled people first, each with the people nearest to
     //    them or to where their friends are. Far-apart swaps almost never help
@@ -341,7 +440,9 @@ export function untangle(
       }
     }
 
-    // 2. Relocate a node near its neighbours' centroid.
+    // 2. Relocate a node: near its neighbours' centroid, or *inside* a gap its
+    //    neighbours enclose. Someone tied only to a few members of a clique
+    //    belongs in the middle of it, which no ring around the centroid reaches.
     for (const u of ids) {
       if (outOfTime()) break;
       const nbrs = incident[u].map((k) => (EA[k] === u ? EB[k] : EA[k]));
@@ -368,10 +469,83 @@ export function untangle(
           }
         }
       }
+      // Or inside a gap their friends close off: the neighbours all together, or any triangle two of
+      // them form with someone both know. Those gaps are usually too small as they are, so makeRoom
+      // spreads them (and moves anyone in the middle out) rather than squeezing u in.
+      const known = new Set(nbrs);
+      const gaps: number[][] = nbrs.length >= 3 ? [nbrs] : [];
+      for (let i = 0; i < nbrs.length; i++) {
+        for (let j = i + 1; j < nbrs.length; j++) {
+          for (const k of incident[nbrs[i]]) {
+            const z = EA[k] === nbrs[i] ? EB[k] : EA[k];
+            if (z === u || z === nbrs[j] || known.has(z) || !adjacent(nbrs[j], z)) continue;
+            gaps.push([nbrs[i], nbrs[j], z]);
+          }
+        }
+      }
       X[u] = best?.x ?? ox;
       Y[u] = best?.y ?? oy;
       if (best) improved = true;
+      else if (gaps.some((corners) => makeRoom(u, corners))) improved = true;
     }
+  }
+
+  // 3. Centre people in the gaps they sit in. The search only cares whether a
+  //    line clears a bubble, so someone can end up hugging an edge. Nudge each
+  //    person toward the spot that's furthest from every other line and person
+  //    nearby: the middle of the polygon when they're alone in it.
+  const CAP = 3 * minGap; // far enough from everything counts as centred
+  /** Room around u: the closest other line or person (edge to edge), capped; including how far u's own lines pass from others. */
+  const room = (u: number) => {
+    let c = CAP;
+    for (let k = 0; k < E; k++) if (EA[k] !== u && EB[k] !== u) c = Math.min(c, distSeg(u, k) - RAD[u]);
+    for (let o = 0; o < N; o++) {
+      if (o === u || incident[u].some((k) => EA[k] === o || EB[k] === o)) continue;
+      c = Math.min(c, Math.hypot(X[o] - X[u], Y[o] - Y[u]) - RAD[u] - RAD[o]);
+    }
+    for (const k of incident[u]) {
+      for (let v = 0; v < N; v++) if (v !== u && v !== EA[k] && v !== EB[k]) c = Math.min(c, distSeg(v, k) - RAD[v]);
+    }
+    return c;
+  };
+  const centreEnd = performance.now() + Math.max(40, maxMs * 0.4);
+  for (let pass = 0; pass < 2; pass++) {
+    let any = false;
+    for (const u of ids) {
+      if (performance.now() > centreEnd) break;
+      let here = room(u);
+      if (here >= CAP) continue;
+      const [c0, l0] = localScore(u);
+      const keepApart = Math.min(spacing, nearestOther(u)) - 1e-6; // never squash closer than the layout's own spacing
+      for (let step = spacing / 2; step > 1.5; step /= 2) {
+        let tried = true;
+        while (tried) {
+          tried = false;
+          let best: Pt | null = null;
+          let bestRoom = here + 0.5;
+          const [ox, oy] = [X[u], Y[u]];
+          for (let k = 0; k < 8; k++) {
+            X[u] = ox + step * Math.cos((k * Math.PI) / 4);
+            Y[u] = oy + step * Math.sin((k * Math.PI) / 4);
+            const r = room(u);
+            if (r <= bestRoom || !roomy(u, -1) || nearestOther(u) < keepApart) continue;
+            const [c1, l1, m1] = localScore(u);
+            // Never trade away a crossing or a clean line for tidiness, and don't drag people out of their group.
+            if (c1 > c0 || l1 > l0 * 1.1 || m1 > maxLen) continue;
+            best = { x: X[u], y: Y[u] };
+            bestRoom = r;
+          }
+          X[u] = best?.x ?? ox;
+          Y[u] = best?.y ?? oy;
+          if (best) {
+            here = bestRoom;
+            tried = true;
+            any = true;
+          }
+        }
+      }
+    }
+    if (!any) break;
   }
 
   const moved: Id[] = [];

@@ -563,3 +563,100 @@ describe('untangle budget and worker job', () => {
     expect(new Map(r.positions).size).toBe(4);
   });
 });
+
+describe('centring people in their gap', () => {
+  const P = (x: number, y: number): Pt => ({ x, y });
+  // A square a-b-c-d with one person (e) inside, tied to corner a; e hugs the top side.
+  const square = () => {
+    const pos = new Map([['a', P(0, 0)], ['b', P(240, 0)], ['c', P(240, 240)], ['d', P(0, 240)], ['e', P(120, 30)]]);
+    const edges = uniqueEdges([['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a'], ['e', 'a']]);
+    return { pos, edges, radii: new Map([...pos.keys()].map((id) => [id, 12] as const)) };
+  };
+
+  it('moves someone alone in a polygon to its middle', () => {
+    const { pos, edges, radii } = square();
+    const r = untangle(pos, edges, new Set(['e']), { maxMs: 1000, minGap: 28, radii, random: () => 0 });
+    const e = r.positions.get('e')!;
+    expect(r.conflictsBefore).toBe(0); // nothing to untangle: only the centring moved them
+    expect(r.moved).toEqual(['e']);
+    expect(Math.hypot(e.x - 120, e.y - 120)).toBeLessThan(25);
+  });
+
+  it('never adds a crossing, never moves pinned people, and leaves a centred person alone', () => {
+    const { pos, edges, radii } = square();
+    const once = untangle(pos, edges, new Set(['e']), { maxMs: 1000, minGap: 28, radii, random: () => 0 });
+    expect(countCrossings(once.positions, edges)).toBe(0);
+    for (const id of ['a', 'b', 'c', 'd']) expect(once.positions.get(id)).toEqual(pos.get(id));
+    const again = untangle(once.positions, edges, new Set(['e']), { maxMs: 1000, minGap: 28, radii, random: () => 0 });
+    expect(again.moved).toEqual([]);
+  });
+
+  it("doesn't drag a person out of a roomy spot", () => {
+    const pos = new Map([['a', P(0, 0)], ['b', P(100, 0)]]);
+    const r = untangle(pos, uniqueEdges([['a', 'b']]), new Set(['a', 'b']), { maxMs: 500, radii: new Map([['a', 12], ['b', 12]]) });
+    expect(r.moved).toEqual([]);
+  });
+});
+
+describe('someone tied only to a clique', () => {
+  const P = (x: number, y: number): Pt => ({ x, y });
+  const inside = (p: Pt, [a, b, c]: Pt[]) => {
+    const side = (u: Pt, v: Pt, w: Pt) => (u.x - w.x) * (v.y - w.y) - (v.x - w.x) * (u.y - w.y);
+    const d = [side(p, a, b), side(p, b, c), side(p, c, a)];
+    return !(d.some((x) => x < 0) && d.some((x) => x > 0));
+  };
+  // Partners B, C, D in a small triangle; A is tied to all three but starts below B–C, so A–D crosses it.
+  const triangle = (side: number, ties: string[]) => {
+    const h = (side * Math.sqrt(3)) / 2;
+    const pos = new Map([['B', P(0, 0)], ['C', P(side, 0)], ['D', P(side / 2, h)], ['A', P(side / 2, -70)]]);
+    const edges = uniqueEdges([['B', 'C'], ['C', 'D'], ['B', 'D'], ...ties.map((t) => ['A', t] as [string, string])]);
+    return { pos, edges, radii: new Map(['A', 'B', 'C', 'D'].map((id) => [id, 14] as const)) };
+  };
+  const run = (g: ReturnType<typeof triangle>) =>
+    untangle(g.pos, g.edges, new Set(['A', 'B', 'C', 'D']), { maxMs: 1000, minGap: 28, radii: g.radii, random: () => 0 });
+
+  // A tied to all three partners makes a clique of four; the neat drawing has one of them in the middle of the others.
+  const nestedOne = (pos: ReadonlyMap<string, Pt>) =>
+    ['A', 'B', 'C', 'D'].some((v) => inside(pos.get(v)!, ['A', 'B', 'C', 'D'].filter((w) => w !== v).map((w) => pos.get(w)!)));
+
+  it.each([60, 70, 100])('draws a clique of four with someone in the middle (triangle side %i)', (side) => {
+    const g = triangle(side, ['B', 'C', 'D']);
+    expect(countCrossings(g.pos, g.edges)).toBeGreaterThan(0);
+    const r = run(g);
+    expect(r.after).toBe(0);
+    expect(r.conflictsAfter).toBe(0);
+    expect(nestedOne(r.positions)).toBe(true);
+    // Room to breathe: bubbles never overlap.
+    for (const a of ['A', 'B', 'C', 'D'])
+      for (const b of ['A', 'B', 'C', 'D']) {
+        if (a >= b) continue;
+        const p = r.positions.get(a)!;
+        const q = r.positions.get(b)!;
+        expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(14 + 14 + 14);
+      }
+  });
+
+  it('puts a satellite inside a triangle it is tied to, when the triangle belongs to a bigger map', () => {
+    // Satellite S tied to X, Y, Z (partners), starting outside with S–Z crossing X–Y; a far-off pair is pinned.
+    const side = 80;
+    const pos = new Map([['X', P(0, 0)], ['Y', P(side, 0)], ['Z', P(side / 2, 69)], ['S', P(side / 2, -75)], ['p', P(400, 0)], ['q', P(400, 100)]]);
+    const edges = uniqueEdges([['X', 'Y'], ['Y', 'Z'], ['X', 'Z'], ['S', 'X'], ['S', 'Y'], ['S', 'Z'], ['p', 'q'], ['Y', 'p']]);
+    const radii = new Map([...pos.keys()].map((id) => [id, 14] as const));
+    const r = untangle(pos, edges, new Set(pos.keys()), { maxMs: 1000, minGap: 28, radii, random: () => 0 });
+    expect(r.after).toBe(0);
+    const clique = ['S', 'X', 'Y', 'Z'];
+    expect(clique.some((v) => inside(r.positions.get(v)!, clique.filter((w) => w !== v).map((w) => r.positions.get(w)!)))).toBe(true);
+    expect(r.positions.get('p')).toEqual(pos.get('p'));
+  });
+
+  it('handles someone tied to just two of the three', () => {
+    const r = run(triangle(70, ['B', 'C']));
+    expect(r.conflictsAfter).toBe(0);
+  });
+
+  it("won't spread a triangle that is pinned", () => {
+    const g = triangle(60, ['B', 'C', 'D']);
+    const r = untangle(g.pos, g.edges, new Set(['A']), { maxMs: 1000, minGap: 28, radii: g.radii, random: () => 0 });
+    for (const id of ['B', 'C', 'D']) expect(r.positions.get(id)).toEqual(g.pos.get(id));
+  });
+});

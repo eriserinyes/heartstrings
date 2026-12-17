@@ -212,8 +212,9 @@ export default function Graph2D(props: GraphRenderProps) {
         const n = nodes.find((x) => x.id === id);
         return n && n.x === start.get(id)!.x && n.y === start.get(id)!.y;
       });
-      if (r.conflictsAfter >= r.conflictsBefore || !r.moved.length) return onDone?.();
-      props.onUntangled?.(r.before, r.after);
+      // Centering can move people without changing a single crossing; that's still worth showing.
+      if (r.conflictsAfter > r.conflictsBefore || !r.moved.length) return onDone?.();
+      if (r.after < r.before) props.onUntangled?.(r.before, r.after);
 
       // Who's on screen right now? Only they get kept in view afterwards.
       const visible: Id[] = [];
