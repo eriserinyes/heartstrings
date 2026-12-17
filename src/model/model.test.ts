@@ -6,7 +6,8 @@ import { buildGraph, metamours, type GraphOptions, neighbourhood, visibleVault }
 import { PERSON_EMOJI_GROUPS, TYPE_EMOJI_GROUPS } from './emoji';
 import { gravityForce, MIN_NODE_GAP, nodeRadius, separationForce, viewToShow } from '../components/graph/shared';
 import type { GraphNode } from './graph';
-import { countCrossings, countOverlaps, nearestDistances, segmentsCross, uniqueEdges, untangle, type Pt } from './untangle';
+import { countCrossings, countOverlaps, nearestDistances, segmentsCross, uniqueEdges, untangle, untangleBudget, type Pt } from './untangle';
+import { runJob } from './untangle.worker';
 import type { Person, Relationship, Vault } from './types';
 
 const person = (id: string, isMe = false): Person => ({ id, name: `P${id}`, emoji: '🐸', color: '#fff', isMe, notes: '' });
@@ -543,5 +544,22 @@ describe('viewToShow (keep people in view after untangling)', () => {
   it('never zooms in', () => {
     const next = viewToShow({ k: 0.5, x: 0, y: 0 }, { minX: 1000, minY: 0, maxX: 1010, maxY: 10 }, 800, 600)!;
     expect(next.k).toBe(0.5);
+  });
+});
+
+describe('untangle budget and worker job', () => {
+  it('gives bigger maps more time, within limits', () => {
+    expect(untangleBudget(10)).toBe(120);
+    expect(untangleBudget(100)).toBeGreaterThan(untangleBudget(40));
+    expect(untangleBudget(10_000)).toBe(2000);
+  });
+
+  it('runs the same search through the worker job format', () => {
+    const P = (x: number, y: number) => ({ x, y });
+    const start = new Map([['a', P(0, 0)], ['b', P(100, 100)], ['c', P(100, 0)], ['d', P(0, 100)]]);
+    const edges = uniqueEdges([['a', 'b'], ['b', 'c'], ['c', 'd'], ['d', 'a']]);
+    const r = runJob({ start: [...start], edges, movable: ['a', 'b', 'c', 'd'], radii: [], opts: { maxMs: 1000 } });
+    expect(r.after).toBe(0);
+    expect(new Map(r.positions).size).toBe(4);
   });
 });

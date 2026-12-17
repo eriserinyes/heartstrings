@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ForceGraph2D, { type ForceGraphMethods } from 'react-force-graph-2d';
 import type { GraphLink, GraphNode } from '../../model/graph';
 import type { Id } from '../../model/types';
-import { uniqueEdges, untangle, type Pt } from '../../model/untangle';
+import { uniqueEdges, untangleBudget, type Pt } from '../../model/untangle';
+import { untangleAsync } from '../../model/untangleAsync';
 import {
   activeHighlight,
   arrowTipParam,
@@ -183,9 +184,15 @@ export default function Graph2D(props: GraphRenderProps) {
     [nodes, width, height],
   );
   const untangledLinks = useRef<GraphLink[] | null>(null);
+  // The search runs in a worker, so the map may change while it thinks.
+  const searching = useRef(false);
+  const latestNodes = useRef(nodes);
+  useEffect(() => {
+    latestNodes.current = nodes;
+  }, [nodes]);
   const runUntangle = useCallback(
-    (onDone?: () => void) => {
-      if (animating.current || nodes.length < 4) return onDone?.();
+    async (onDone?: () => void) => {
+      if (animating.current || searching.current || nodes.length < 4) return onDone?.();
       const start = new Map<Id, Pt>();
       for (const n of nodes) if (n.x !== undefined && n.y !== undefined) start.set(n.id, { x: n.x, y: n.y });
       const edges = uniqueEdges(
@@ -196,7 +203,15 @@ export default function Graph2D(props: GraphRenderProps) {
       const movable = new Set(nodes.filter((n) => n.fx === undefined && start.has(n.id)).map((n) => n.id));
       // Bubble size (+ the selection ring) so lines route around people, not behind them.
       const radii = new Map(nodes.map((n) => [n.id, nodeRadius(n) + 3]));
-      const r = untangle(start, edges, movable, { minGap: MIN_NODE_GAP, radii });
+      searching.current = true;
+      const r = await untangleAsync(start, edges, movable, { minGap: MIN_NODE_GAP, radii, maxMs: untangleBudget(nodes.length) });
+      searching.current = false;
+      // Someone edited the map (or dragged a person) while we were thinking: this answer is out of date.
+      if (latestNodes.current !== nodes) return onDone?.();
+      r.moved = r.moved.filter((id) => {
+        const n = nodes.find((x) => x.id === id);
+        return n && n.x === start.get(id)!.x && n.y === start.get(id)!.y;
+      });
       if (r.conflictsAfter >= r.conflictsBefore || !r.moved.length) return onDone?.();
       props.onUntangled?.(r.before, r.after);
 

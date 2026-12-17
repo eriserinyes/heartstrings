@@ -416,6 +416,33 @@ two letters. A test checks that each palette has no duplicates and every entry i
   Relocations keep a full 28px between bubble edges, and swaps are refused if they'd drop a big
   bubble onto a neighbour.
 
+**Untangling big maps (2026-12-17).** Untangling got worse as maps grew because the search ran
+out of its fixed 120 ms before finishing one pass: at 160 people it changed nothing. Measured on
+generated friend-group maps (conflicts = crossings + lines through people; 5 maps each, averaged):
+
+| people | before | old, 120 ms | now, 120 ms | now, converged |
+|--------|--------|-------------|-------------|----------------|
+| 60     | 33     | 22          | 8           | 8              |
+| 100    | 89     | 80          | 35          | 30             |
+| 160    | 226    | 221         | 111         | ~80 (1 s)      |
+
+- **Faster search.** It works on flat arrays of integers instead of Maps and Sets, and a swap is
+  only tried between a tangled person and the 8 people nearest to them (or to where their friends
+  are), most tangled first. Trying every pair was the quadratic cost.
+- **Bigger budget, off the page.** The time allowed grows with the map (`untangleBudget`: 8 ms a
+  person, 120 ms to 2 s). The search runs in a Web Worker (`untangle.worker.ts`,
+  `untangleAsync.ts`), so a 1 s search doesn't freeze the map (worst stall measured: 61 ms).
+  If the map was edited or someone dragged while it thought, the stale answer is dropped. Without
+  a worker it falls back to running on the page.
+- **Tried and dropped: split into clusters, untangle each, combine.** Most conflicts are lines
+  *between* clusters or through someone in another cluster, which a cluster alone can't see. Each
+  cluster found almost nothing (a few percent of the conflicts), and at the same time budget it
+  was never better than the plain search, and worse at 160 and 250 people. Laying clusters out
+  afresh and placing them as blocks did better than the old search but cost seconds. Parallel
+  workers per cluster would only have sped up a step that already took about 1 ms.
+- Still slow at the top end: 400 people reaches ~900 conflicts in 2 s. Each trial move still
+  scores against every line, so the next step would be a spatial grid.
+
 ## 11. Ideas for v2 (not built)
 
 - **Plaintext export** (CSV/JSON) behind a confirmation, for moving data elsewhere.
