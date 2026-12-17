@@ -71,6 +71,6 @@ Other bits: click a legend chip to hide a type · 🔍 focus on someone's 1- or 
 drag to pin a node where you want it · metamours are computed for you · `Ctrl+Z` undo ·
 🔒 lock (and auto-lock after inactivity) · encrypted backup download & restore (restore
 replaces your map) · download a copy to share, with its own passphrase · merge someone else's
-file into yours (both under Settings → 💾 Backup).
+file into yours (both under Settings → 💾 Backup and export).
 
 See [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the why behind all of this.

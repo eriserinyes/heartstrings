@@ -331,7 +331,7 @@ Download produces the **same encrypted format** as localStorage — safe to put 
 Restore from the lock screen asks for _that backup's_ passphrase. There is **no plaintext
 export** in v1, on purpose; see "ideas" below.
 
-**Merge (union).** Restore replaces; **Settings → 💾 Backup → Merge** adds another backup to the
+**Merge (union).** Restore replaces; **Settings → 💾 Backup and export → Merge** adds another backup to the
 open vault (`src/model/merge.ts`). There is no networking: people send each other files.
 
 - Mine wins every disagreement; theirs only fills a blank "since" and appends notes. Someone

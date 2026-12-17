@@ -32,7 +32,7 @@ export default function SettingsModal({
             ['types', '🎨 Relationship types'],
             ['display', '🔎 Display'],
             ['privacy', '🔒 Privacy'],
-            ['backup', '💾 Backup'],
+            ['backup', '💾 Backup and export'],
           ] as const
         ).map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
