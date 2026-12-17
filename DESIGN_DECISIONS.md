@@ -331,6 +331,21 @@ Download produces the **same encrypted format** as localStorage — safe to put 
 Restore from the lock screen asks for _that backup's_ passphrase. There is **no plaintext
 export** in v1, on purpose; see "ideas" below.
 
+**Merge (union).** Restore replaces; **Settings → 💾 Backup → Merge** adds another backup to the
+open vault (`src/model/merge.ts`). There is no networking: people send each other files.
+
+- Mine wins every disagreement; theirs only fills a blank "since" and appends notes. Someone
+  real on either map is real. Their "me" and pinned positions are not carried over.
+- People match by id, else by a name unique on both sides, and the user confirms each match
+  before anything changes. Types match by id, else by name.
+- Merging is one undo step, and merging the same file twice adds nothing.
+- It is a union, so something I deleted comes back if their copy still has it.
+
+**Share copy.** A second download for other people (`src/model/share.ts`), sealed with its own
+passphrase, which may not be the vault's current one. Notes and the speculative layer are left
+out unless ticked. Pinned positions and unused custom types are always left out. A full backup
+still opens with the vault passphrase, so it is for yourself only.
+
 ## 9. Stack
 
 React 19 + TypeScript + Vite (matching your other projects), Vitest for unit tests, oxlint.

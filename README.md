@@ -69,6 +69,8 @@ Choose whether partner bonds or every connection counts. Lenses use whatever's o
 
 Other bits: click a legend chip to hide a type · 🔍 focus on someone's 1- or 2-hop circle ·
 drag to pin a node where you want it · metamours are computed for you · `Ctrl+Z` undo ·
-🔒 lock (and auto-lock after inactivity) · encrypted backup download & restore.
+🔒 lock (and auto-lock after inactivity) · encrypted backup download & restore (restore
+replaces your map) · download a copy to share, with its own passphrase · merge someone else's
+file into yours (both under Settings → 💾 Backup).
 
 See [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) for the why behind all of this.

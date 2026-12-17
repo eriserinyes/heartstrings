@@ -5,6 +5,9 @@ import type { Emphasis, RelationshipType, Vault } from '../model/types';
 import type { Action } from '../state/reducer';
 import type { Prefs } from '../state/usePrefs';
 import type { VaultApi } from '../state/useVault';
+import { downloadJson } from './download';
+import MergeBackup from './MergeBackup';
+import ShareCopy from './ShareCopy';
 import { ConfirmButton, EmojiPicker, Modal, Swatches, Toggle } from './ui';
 
 type Tab = 'types' | 'display' | 'privacy' | 'backup';
@@ -268,14 +271,7 @@ function BackupTab({ api }: { api: VaultApi }) {
   const [msg, setMsg] = useState<string | null>(null);
 
   async function exportFile() {
-    const sealed = await api.exportSealed();
-    const blob = new Blob([JSON.stringify(sealed, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `heartstrings-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJson(await api.exportSealed(), 'backup');
     setMsg('Backup saved. It’s still encrypted — you’ll need your passphrase to restore it.');
   }
 
@@ -289,6 +285,8 @@ function BackupTab({ api }: { api: VaultApi }) {
         ⬇ Download encrypted backup
       </button>
       {msg && <p className="hint">{msg}</p>}
+      <ShareCopy api={api} />
+      <MergeBackup api={api} />
     </div>
   );
 }

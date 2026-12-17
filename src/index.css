@@ -1406,6 +1406,32 @@ textarea {
   flex-direction: column;
   gap: 10px;
 }
+.share-copy input[type='password'] {
+  width: 100%;
+}
+.share-copy,
+.merge-backup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+.share-copy h4,
+.merge-backup h4 {
+  margin: 12px 0 0;
+}
+.merge-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.merge-person {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
 .privacy-tab section {
   display: flex;
   flex-direction: column;
